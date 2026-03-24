@@ -1,0 +1,587 @@
+#+TITLE: TinyLEO - 小规模 LEO 卫星网络工具包
+#+AUTHOR: TinyLEO-toolkit
+#+DESCRIPTION: 项目功能解析与结构说明
+#+STARTUP: showall
+
+* 项目概述
+
+TinyLEO 是一个开源工具包，用于实现 *小规模低轨道 (LEO) 卫星网络* 以满足 *全球规模的网络需求* 。
+核心思想是通过 *动态时空供需匹配 (dynamic spatiotemporal supply-demand matching)* 来优化卫星网络资源。
+
+- 项目地址: https://github.com/TinyLEO-toolkit/TinyLEO
+- 论文: ACM SIGCOMM 2025, 作者 Li, Chen, Yang 等
+- 许可证: Apache 2.0
+- 语言组成: Python (96.8%), C (3.2%)
+
+* 核心能力
+
+| 能力               | 技术手段               | 说明                                             |
+|--------------------+------------------------+--------------------------------------------------|
+| 网络稀疏化         | 压缩感知 (Compressed Sensing) | 按需减少卫星网络的供给规模                       |
+| 控制面抽象         | 模型预测控制 (MPC)     | 隐藏异构卫星物理动态的复杂性，提供稳定控制面     |
+| 数据面处理         | 地理分段任播 (Geographic Segment Anycast) | 将复杂性下沉到数据面，提高网络可用性 |
+
+* 项目优势
+
+- 更高的网络可用性 (Higher network usability)
+- 更低的资源浪费 (Lower resource waste)
+- 更快的故障恢复 (Faster failover)
+- 更简单的卫星设计 (Simpler satellites)
+- 更灵活的网络编排 (More flexible orchestration)
+
+* 项目结构
+
+#+BEGIN_SRC
+TinyLEO/
+├── docs/                         # 文档与架构图
+│   ├── static/                   # 静态资源
+│   ├── index.html                # 文档主页
+│   ├── orchestrator_overview.png # 编排器架构图
+│   ├── synthesizer_overview.png  # 合成器架构图
+│   └── toolkit.png               # 工具包总览图
+├── network_orchestrator/         # 在线编排器 (Online Orchestration)
+│   ├── docs/                     # 实现文档与图示
+│   ├── test/                     # 测试用例与配置
+│   ├── southbound/               # gRPC 南向 API
+│   ├── geographic_srv6_anycast/  # SRv6 地理任播实现
+│   ├── northbound.py             # 北向 API (策略指定与测试)
+│   ├── sn_orchestrator_mpc.py    # 轨道模型预测控制器
+│   ├── sn_controller.py          # 中央控制器
+│   ├── sn_remote.py              # 容器服务器端
+│   ├── failure_recovery_mpc.py   # 故障恢复自适应拓扑管理
+│   └── utility_functions.py      # 数学与算法工具函数
+├── network_synthesizer/          # 离线合成器 (Offline Synthesis)
+│   ├── test/                     # 测试与配置文件
+│   ├── install.sh                # 依赖安装脚本
+│   ├── orbital_texture_generator.py # 轨道覆盖纹理生成器
+│   ├── synthesizer_mp.py         # 匹配追踪 (Matching Pursuit) 合成器
+│   ├── synthesizer_ilp.py        # 整数线性规划 (ILP) 合成器
+│   └── utils.py                  # 共享工具函数
+├── sigcomm25-tinyleo.pdf         # SIGCOMM'25 论文
+├── LICENSE                       # Apache 2.0 许可证
+└── README.md
+#+END_SRC
+
+* 两大核心组件详解
+
+** Network Synthesizer (网络合成器) - 离线阶段
+
+网络合成器负责 *需求驱动的 LEO 网络稀疏化* ，即根据需求数据，生成最优的稀疏卫星网络配置。
+
+*** 工作流程 (三步)
+
+1. *准备网络需求数据* : 支持接入 (access) 和骨干 (backbone) 两种需求类型
+2. *生成轨道纹理库* : 使用 =TextureGenerator= 类，基于轨道参数生成候选轨道覆盖纹理
+3. *运行合成器* : 选择 MP 或 ILP 算法，输出优化的稀疏网络配置
+
+*** 两种算法
+
+- *Matching Pursuit (MP)* : =synthesizer_mp.py= - 基于匹配追踪的贪心稀疏逼近
+- *Integer Linear Programming (ILP)* : =synthesizer_ilp.py= - 基于整数线性规划的精确求解（需要 Gurobi 求解器）
+
+*** 系统要求
+
+- Ubuntu 20.04+
+- Python 3.10+
+- RAM: 最低 16 GB（大规模 ILP 问题建议 300 GB）
+- 存储: 100+ GB
+- Gurobi 11.0+（仅 ILP 求解器需要，需有效许可证）
+
+** Network Orchestrator (网络编排器) - 在线阶段
+
+网络编排器负责将离线合成的网络配置 *实时部署和管理* ，包含四个核心子模块：
+
+*** 四大子模块
+
+1. *Geographic Northbound API* (=northbound.py=)
+   - 允许运营商指定和测试 LEO 卫星网络中的拓扑、路由和流量工程策略
+   - 策略以逐蜂窝 (cell-by-cell) 方式定义
+
+2. *Orbital Model Predictive Controller* (=sn_orchestrator_mpc.py=)
+   - 将地理意图翻译为运行时卫星配置
+   - 处理故障恢复
+
+3. *Southbound API* (=southbound/=)
+   - 基于 gRPC 的双向通信
+   - 中央控制器与各卫星容器之间的命令交换和状态上报
+   - 使用 protobuf 定义 (=link_failure.proto=)
+
+4. *Geographic Segment Anycast* (=geographic_srv6_anycast/=)
+   - 基于 SRv6 的地理感知数据转发
+
+*** 系统要求
+
+*控制器节点:*
+- Ubuntu 20.04+, Python 3.10+
+- 16 GB RAM, 8+ CPU 核心
+- 依赖: argparse, numpy, requests, paramiko, tqdm, networkx, grpcio, grpcio-tools
+
+*容器服务器节点:*
+- Ubuntu 20.04+, Python 3.10+
+- 120 GB RAM, 32+ CPU 核心（建议 128 核）
+- 依赖: NetfilterQueue, pyroute2, scapy, python-iptables, watchdog, grpcio, grpcio-tools, tqdm
+
+* 整体工作原理
+
+#+BEGIN_SRC
+  [网络需求数据]
+       │
+       ▼
+  ┌──────────────────────┐
+  │  Network Synthesizer │  ← 离线阶段: 稀疏供需匹配
+  │  (压缩感知/ILP/MP)   │
+  └──────────┬───────────┘
+             │ 稀疏网络配置
+             ▼
+  ┌──────────────────────┐
+  │ Network Orchestrator │  ← 在线阶段: 实时编排与控制
+  │ ┌──────────────────┐ │
+  │ │ Northbound API   │ │  ← 运营商策略输入
+  │ ├──────────────────┤ │
+  │ │ MPC Controller   │ │  ← 地理意图→卫星配置
+  │ ├──────────────────┤ │
+  │ │ Southbound gRPC  │ │  ← 控制器↔卫星通信
+  │ ├──────────────────┤ │
+  │ │ SRv6 Anycast     │ │  ← 数据面地理转发
+  │ └──────────────────┘ │
+  └──────────────────────┘
+#+END_SRC
+
+* 配置说明
+
+编排器通过 JSON 配置文件指定星座参数、带宽约束和蜂窝路由策略。
+合成器通过安装脚本 (=install.sh=) 配置轨道力学计算、优化求解和并行处理所需的依赖包。
+
+* 论文核心思想总结
+
+以下内容总结自论文: /Small-scale LEO Satellite Networking for Global-scale Demands/ (ACM SIGCOMM 2025)
+
+** 核心问题: LEO 巨型星座的供需失配
+
+论文的出发点是一个关键洞察: *LEO 巨型星座中大多数卫星是被浪费的* 。
+
+- *需求不均匀* : 全球 70% 的人口集中在 5% 的陆地上，海洋覆盖 70.8% 的地球表面但几乎没有用户。Starlink 流量高度集中在美国等少数地区（基于 Cloudflare DNS 实测数据），且存在明显的昼夜波动。
+- *供给均匀* : 现有巨型星座（如 Starlink）为了便于管理，将卫星均匀分布在同质化轨道上（如 Walker 星座），导致低需求区域的卫星长期空闲。
+- *负载均衡无法根治* : 波束转向受限于物理可视角度（Starlink 最大 56.7°），全局流量工程受限于 ISL 并非瓶颈（96 Gbps 用户链路 vs 200 Gbps ISL），无法根本解决 last-mile 供需失配。
+- *多壳层也不够* : Starlink 已使用多壳层（53°和 97.6° 倾角）区分纬度覆盖，但仍无法匹配经度和时间维度上的不均匀需求。
+
+** 核心思路: 非均匀稀疏 LEO 网络
+
+论文提出 *用少量卫星的非均匀 LEO 网络替代巨型均匀星座* ，同时保持可比的网络可用性、性能和韧性。
+
+面临两大挑战:
+1. *供需匹配不稳定* : LEO 卫星以约 7 km/s 速度运动，覆盖区域快速变化（Starlink 对每个地区覆盖仅持续约 3 分钟），难以持续匹配不均匀需求。
+2. *异构复杂网络* : 非均匀分布意味着不同轨道的卫星有不同运动规律，导致拓扑和路由频繁变化，威胁网络可用性和韧性。
+
+论文利用三个关键机遇:
+1. *可预测的轨道运动* : 虽然卫星高速运动，但轨道力学使其运动可预测，可以实现半稳定匹配。
+2. *多样稀疏轨道互补* : 单一轨道无法匹配不均匀需求，但组合不同倾角、升交点赤经、轨道周期的多条稀疏轨道可以在纬度、经度、时间维度上互补覆盖。
+3. *地理不变量* : 尽管卫星快速更替，每个地理区域始终有一定数量的可用卫星，可以基于地理位置（而非卫星标识）进行稳定的网络管理。
+
+** TinyLEO 三大技术支柱
+
+*** 支柱一: 按需网络稀疏化 (§4.1) — 离线规划
+
+*核心方法* : 将网络稀疏化建模为 *压缩感知 (Compressed Sensing)* 问题。
+
+- *Earth-repeat 地面轨迹* : 利用满足 $T/T_E = p/q$ 的特殊轨道（$T$ 为轨道周期，$T_E$ 为地球自转周期 24h，$p,q$ 为正整数），使卫星每隔 $q$ 圈精确重复覆盖相同地理区域，形成稳定的覆盖"纹理"。
+- *候选轨道库* : 通过枚举不同的 $(p,q)$ 组合和轨道参数（倾角 $\beta$、升交点赤经 $\alpha$、轨道周期 $T$），生成 64,800 条候选 Earth-repeat 轨迹。轨道高度范围 423~1,873 km。
+- *稀疏优化* : 将问题形式化为 $\min ||x||_1$ s.t. $A_t x \geq y_t$（最小化总卫星数，同时满足所有地理蜂窝在所有时刻的需求），其中需求向量 $y$ 和覆盖矩阵 $A$ 均为稀疏的，天然适合压缩感知求解。
+- *匹配追踪算法 (Algorithm 1)* : 贪心迭代——每轮选择能满足最大残余需求的轨迹，添加所需卫星数量，更新残余需求，直到未满足需求低于阈值 $\epsilon$（如网络可用率 $\geq$ 99%）。
+- *增量扩展* : 算法天然支持增量部署——新增需求时直接作为残余需求继续运行算法即可。
+
+*关键结果* :
+| 需求场景           | Starlink 卫星数 | TinyLEO 卫星数 | 压缩比 |
+|--------------------+----------------+---------------+--------|
+| Starlink 全球客户  |          6,793 |         1,763 |  3.9×  |
+| 全球互联网骨干     |          6,793 |         3,344 |  2.0×  |
+| 拉丁美洲区域需求   |          6,793 |         1,066 |  6.4×  |
+
+- 轨道倾角 $\beta$ 和升交点赤经 $\alpha$ 贡献最大（匹配纬度和经度不均匀性），轨道周期 $T$ 影响较小。
+- 考虑昼夜流量波动后，可额外节省 18.5%（271 颗）卫星。
+- 运行时间 6.5~7.7 小时（Gurobi ILP 在相同硬件上 2 个月无法完成）。
+
+*** 支柱二: 控制面 — 稳定意图 + 轨道 MPC (§4.2)
+
+*核心方法* : 将控制面拆分为两层，解耦高层网络意图与底层动态执行。
+
+- *地理流量工程意图 (Geographic Traffic Engineering Intent)* :
+  - 以地理蜂窝（而非卫星）为基本单元定义 *地理拓扑* $G(V,E,N)$，其中节点 $u$ 是地理蜂窝，边 $(u,v)$ 表示两蜂窝需通过 ISL 连接，权重 $n_{u,v}$ 为所需 ISL 数量。
+  - 运营商在此基础上定义路由策略（最短路径、跨洋卸载、多路径等），表达为地理蜂窝的逐跳序列 $u \to w_1 \to w_2 \to ... \to v$。
+  - 该意图与卫星运动 *无关* ，保持稳定，运营商无需关心底层动态。
+
+- *轨道模型预测控制器 (Orbital MPC)* :
+  - 作为 shim 层，将稳定的地理意图编译为实时卫星拓扑。
+  - 采用 *三阶段稳定匹配* :
+    1. SAT-to-cell: 基于轨道力学预测每个蜂窝被哪些卫星覆盖
+    2. Inter-cell SAT: 对邻居蜂窝间的 ISL 需求进行多对一稳定匹配（Gale-Shapley 算法），再做一对一精细匹配，权重基于 ISL 预期寿命以最大化拓扑稳定性
+    3. Intra-cell SAT: 同一蜂窝内的网关卫星连成环，确保内部连通性
+
+- *故障修复* : MPC 接收数据面的故障报告后，增量运行三阶段匹配替换故障链路/卫星，平均修复时间 *83.8 ms* （主要受控制器-卫星往返延迟限制）。
+
+*关键结果* :
+- 控制面信令量比 TS-SDN 降低 *1~3 个数量级* （因地理意图稳定，无需频繁更新卫星级路由表）
+- 拓扑稳定性显著提高（几乎消除了卫星间路由表更新）
+
+*** 支柱三: 数据面 — 地理分段任播 (§4.3)
+
+*核心方法* : 基于 SRv6 的 *地理分段路由 (Geographic Segment Routing)* ，将 LEO 动态复杂性从控制面转移到各卫星的本地数据面。
+
+- *SRv6 编码* : 路由意图编码为地理蜂窝序列的 SRv6 分段列表，嵌入数据包头。每个分段代表一个地理蜂窝（而非特定卫星）。
+- *任播转发* : 覆盖当前蜂窝的 *任意* 卫星都可以接收该分段的数据包，提取下一跳蜂窝，本地转发到覆盖下一蜂窝的任意卫星。
+- *四大优势* :
+  1. *近无状态* : 无需维护和同步卫星级路由表（与链路状态、距离向量等协议不同），大幅降低信令开销
+  2. *高可用性* : 蜂窝内任意卫星和 ISL 均可服务，天然地理负载均衡
+  3. *快速故障恢复* : 链路/卫星故障时，卫星在本地通过蜂窝内环网绕行，*无需等待控制面* ，延迟仅 13.6~44.3 ms（比 TS-SDN 快 1~3 个数量级）
+  4. *低控制开销* : 地理路由消除了频繁的卫星路由计算和更新需求
+
+- *实现* : 基于 Linux 5.4.0 内核原生 SRv6 支持，在 StarryNet 仿真平台基础上增加 gRPC 南向 API 和轻量级 Linux namespace 容器虚拟化。
+
+*关键结果* :
+- 路由延展率（TinyLEO vs Starlink）: 90th percentile 仅 1.29，最大 1.63，部分路径比 Starlink 标准 3-ISL 网格拓扑更短
+- 端到端 RTT 与传统 IPv6 路由可比
+- ISL 利用率接近全速（接近 100%）
+- 随机故障下本地重路由延迟 13.6~44.3 ms
+
+** 评估方法与实验设置
+
+- *网络稀疏化评估* : 基于 Starlink 2025.01 版本的 6,793 颗卫星真实轨道分布，提取自 space-track 公开数据；需求来自 Starlink 官方报告和 Cloudflare DNS 测量数据。
+- *控制面/数据面评估* : 使用 1,741 颗 TinyLEO 卫星的硬件在环仿真测试床（基于 StarryNet），每颗虚拟卫星运行在独立 Linux namespace 容器中，配备 3 条 ISL 和 1 条无线接入链路。
+- *对比基线* : Starlink 原始星座、MegaReduce（均匀星座迭代优化）、Gurobi（ILP 精确求解，2 个月超时截断）、TS-SDN（现有卫星 SDN 控制方案）。
+
+** 论文的主要贡献
+
+1. 揭示了 LEO 巨型星座存在严重供需失配，大量卫星被浪费
+2. 提出利用多样稀疏 Earth-repeat 轨道组合实现按需网络供给的新范式
+3. 设计了基于压缩感知的高效网络稀疏化算法
+4. 提出地理意图 + 轨道 MPC 的两层控制面架构，解耦稳定意图与动态执行
+5. 提出基于 SRv6 的地理分段任播数据面，将 LEO 动态处理下沉到卫星本地
+6. 开源了完整的社区工具包 TinyLEO，支持从网络规划到数据面仿真的全流程
+
+** 局限性与未来方向
+
+- 稀疏网络牺牲了冗余度，对网络动态管理提出更高要求（论文通过 MPC 和 SRv6 缓解）
+- 目前依赖 Earth-repeat 轨迹，未来可探索更稳定、更稀疏的轨道设计
+- 控制面可去中心化（类似 BGP），支持多运营商 LEO 网络互联
+- 数据面可增强以支持确定性网络 (DetNet)
+
+* 用户态 OVS 卫星网络仿真代码说明
+
+基于 TinyLEO 的动态拓扑逻辑，使用 *用户态 Open vSwitch + Linux Network Namespace* 模拟卫星网络。
+代码位于 =sat_network_ovs/= 目录。
+
+** 文件结构
+
+#+BEGIN_SRC
+sat_network_ovs/
+├── config.json         # 仿真配置文件
+├── main.py             # 主入口: 加载拓扑 → 创建namespace/OVS → 动态更新
+├── sat_topo.py         # 拓扑计算模块 (纯计算, 不涉及网络操作)
+├── ovs_network.py      # 网络操作模块 (namespace、OVS 网桥、veth 链路管理)
+├── test_tools.py       # 测试工具 (ping / traceroute / iperf3)
+├── setup_ovs.sh        # 环境安装脚本 (编译用户态 OVS + 系统依赖)
+└── requirements.txt    # Python 依赖
+#+END_SRC
+
+** 核心设计
+
+*** 节点模型: 每颗卫星 = 1 个 namespace + 1 个独立用户态 OVS
+
+- 每个 namespace 内运行独立的 =ovsdb-server= + =ovs-vswitchd= ，数据库和 socket 隔离在 =/tmp/ovs-{name}/=
+- 地面站 (GS) 同样使用独立 namespace + OVS 实例
+- 所有节点通过 OVS 网桥进行包转发，可通过 =ovs-ofctl= 添加自定义流表规则
+
+*** 链路模型: veth pair + tc netem
+
+- ISL (卫星间链路) 和 GSL (地面站链路) 均使用 *veth pair* 实现
+- veth 两端分别放入对应 namespace，并挂载到各自的 OVS 网桥端口
+- =tc netem= 设置链路参数:
+  - 延迟: 由卫星间距离和光速计算 (=distance_km / 299792.458 * 1000= ms)
+  - 带宽: ISL 默认 200 Gbps, GSL 默认 96 Gbps
+  - 丢包: 可配置
+- IPv6 地址和 MAC 地址沿用 TinyLEO 编址方案自动生成
+
+*** 动态拓扑更新 (来自 TinyLEO 的 MPC 逻辑)
+
+拓扑更新流程复用了 TinyLEO 论文 §4.1-§4.2 的核心逻辑:
+
+1. *加载卫星位置* : 从 TinyLEO 数据文件 (=.npy=) 读取每个时间步的卫星经纬度和高度
+2. *网格-卫星映射* : 将地球划分为 11×11 网格，确定每个网格内的可见卫星
+3. *ISL 计算 (简化三阶段匹配)* :
+   - Inter-domain: 相邻网格间根据流量需求选择距离最近的可见卫星对建立 ISL
+   - Intra-domain: 同一网格内卫星连成环 (ring topology)
+4. *增量更新* : 新旧拓扑做差异对比，只执行必要的链路增/删/改操作
+
+#+BEGIN_SRC
+时间步 T-1 拓扑              时间步 T 拓扑
+    │                           │
+    └─────── diff ──────────────┘
+                │
+        ┌───────┼───────┐
+        ▼       ▼       ▼
+     remove   update    add
+     旧链路   改延迟   新链路
+#+END_SRC
+
+** 各文件详解
+
+*** =config.json= — 仿真配置
+
+| 字段                  | 说明                                     | 默认值    |
+|-----------------------+------------------------------------------+-----------|
+| =topo_dir=            | TinyLEO 拓扑数据目录                     | (相对路径) |
+| =satellite_file=      | 卫星参数文件 (高度/倾角/位置)            |           |
+| =traffic_matrix_file= | 流量需求矩阵                             |           |
+| =grid_satellites_file= | 网格-卫星映射                           |           |
+| =duration=            | 仿真时间步数                             | 5         |
+| =isl_bandwidth_gbps=  | ISL 带宽 (Gbps)                         | 200       |
+| =gsl_bandwidth_gbps=  | GSL 带宽 (Gbps)                         | 96        |
+| =update_interval_sec= | 时间步间隔 (秒)                         | 20        |
+| =max_satellites=      | 最大模拟卫星数 (控制规模)                | 50        |
+| =ground_stations=     | 地面站列表 (名称/经纬度/网格位置)        |           |
+
+*** =sat_topo.py= — 拓扑计算模块
+
+纯计算模块, 不涉及任何网络操作, 可在任意平台运行。
+
+- =SatelliteTopology= 类: 加载 TinyLEO 数据, 提供按时间步查询拓扑的接口
+- =get_topology(timestamp)= : 返回完整拓扑 (卫星位置 + ISL 列表 + 地面站链路)
+- =compute_topology_diff(old, new)= : 计算两个时间步之间的拓扑差异 (增/删/改)
+- 物理计算: 卫星可视性检查、ISL 最大距离、传播延迟等
+- 性能优化:
+  - =_build_pos_cache(timestamp)= : 每个时间步只构建一次 ={sat_id: (x,y,z)}= 位置缓存, 所有函数共享
+  - =_max_dist_cache= : 按卫星高度对缓存 ISL 最大距离 (不同高度组合数很少)
+  - LRU 缓存策略: 仅保留最近 3 个时间步的位置缓存, 避免内存膨胀
+  - =_find_closest_pair= 在 =max_links=1= 时使用 =min()= 而非 =sort()=
+
+*** =ovs_network.py= — 网络操作模块
+
+管理所有 namespace 和 OVS 实例, 需要 root 权限在 Linux 上运行。
+
+关键方法:
+- =create_namespace(name, type)= : 创建 namespace + 启动独立用户态 OVS (幂等, 已存在则跳过)
+- =add_link(name1, name2, delay, bw, loss, id1, id2)= : 创建 veth pair → 配置 IP/MAC → 挂载 OVS 端口。 =bw= / =loss= 可省略, 默认使用初始化时从 config 读取的 =isl_bw= / =isl_loss=
+- =remove_link(name1, name2)= : 通过 =_ovs_vsctl()= 删除端口 → 删除 veth pair
+- =update_link(name1, name2, delay)= : 循环修改两端 tc netem 参数 (延迟/带宽/丢包)
+- =add_flow(ns, match, actions)= : 向指定节点 OVS 添加自定义流表规则
+- =cleanup()= : 停止各 namespace 的 OVS 进程 → 删除 namespace (namespace 删除时自动清理内部 veth/网桥, 无需逐条删除链路)
+- =print_status()= : 打印网络摘要 (节点数/链路数)
+
+内部辅助:
+- =_ovs_vsctl(ns, *args)= : 自动拼接 =--db=unix:...= 前缀, 在指定 namespace 的 OVS 上执行命令
+- =_configure_interface(ns, if, ipv6, mac, delay, bw, loss)= : 统一配置网络接口 (MAC → IPv6 → tc netem → up)
+
+OVS 启动流程 (每个 namespace 内):
+#+BEGIN_SRC
+ovsdb-tool create → ovsdb-server (独立DB) → ovs-vsctl init → ovs-vswitchd → add-br
+#+END_SRC
+
+*** =main.py= — 主入口
+
+#+BEGIN_SRC
+初始化:
+  加载配置 → 计算初始拓扑 → 创建所有 namespace → 建立初始 ISL/GSL
+
+主循环 (每个时间步):
+  等待 update_interval → 计算新拓扑 → diff → 增量更新链路
+#+END_SRC
+
+命令行参数:
+- =--config config.json= : 配置文件路径
+- =--dry-run= : 仅打印拓扑变化, 不创建真实网络 (调试用)
+
+*** =test_tools.py= — 网络测试工具
+
+独立可执行, 支持:
+- =ping <src> <dst>= : IPv6 ping 测试
+- =traceroute <src> <dst>= : traceroute 测试
+- =iperf <src> <dst> -t <sec>= : iperf3 带宽测试
+- =list= : 列出所有活跃 namespace 及其 IPv6 地址
+
+内部使用 =_resolve_dst()= 辅助函数统一解析目标 namespace 的 IPv6 地址。
+
+*** =setup_ovs.sh= — 环境安装脚本
+
+自动完成:
+1. 安装编译依赖 (build-essential, libssl-dev 等)
+2. 从源码编译用户态 OVS 3.3.0 (安装到 =/usr/local/=)
+3. 安装网络工具 (iproute2, iperf3, traceroute, tcpdump)
+4. 安装 Python 依赖
+5. 优化内核参数 (ARP/NDP 表大小, inotify 限制, IPv6 转发)
+
+** 适配自定义 OVS
+
+若要替换为自己修改过的用户态 OVS, 需修改 =ovs_network.py= 中 =_setup_ovs_in_namespace()= 方法:
+
+#+BEGIN_SRC python
+# 修改以下路径为你的 OVS 二进制文件路径
+schema = "/path/to/your/vswitch.ovsschema"     # OVS 数据库 schema
+# 启动命令中的 ovsdb-server 和 ovs-vswitchd 替换为你的路径:
+self._run(["ovsdb-server", ...], ns=ns_name)       # → /path/to/your/ovsdb-server
+self._run(["ovs-vswitchd", ...], ns=ns_name)       # → /path/to/your/ovs-vswitchd
+self._run(["ovs-vsctl", ...], ns=ns_name)           # → /path/to/your/ovs-vsctl
+#+END_SRC
+
+** Python 依赖
+
+#+BEGIN_SRC
+numpy >= 1.24.0
+tqdm >= 4.65.0
+#+END_SRC
+
+** 运行命令
+
+#+BEGIN_SRC bash
+# 1. 安装环境 (Ubuntu Linux, 需要 root)
+cd sat_network_ovs/
+chmod +x setup_ovs.sh
+sudo ./setup_ovs.sh
+
+# 2. 调试模式 (不需要 root, 仅打印拓扑变化)
+python3 main.py --config config.json --dry-run
+
+# 3. 实际运行 (需要 root)
+sudo python3 main.py --config config.json
+
+# 4. 运行后测试网络
+sudo python3 test_tools.py list                    # 查看所有节点
+sudo python3 test_tools.py ping SAT100 SAT200      # ping 测试
+sudo python3 test_tools.py traceroute GS1 GS2      # traceroute
+sudo python3 test_tools.py iperf GS1 GS2 -t 10    # 带宽测试
+#+END_SRC
+
+** =main.py= 运行逻辑详解
+
+*** 总体流程图
+
+#+BEGIN_SRC
+ ┌──────────────────────────────────────────────────────────────────┐
+ │                        main() 入口                              │
+ │  解析命令行 → 加载 config.json → 创建 SatNetworkSimulator       │
+ └──────────────────────┬───────────────────────────────────────────┘
+                        │
+                        ▼
+ ┌──────────────────────────────────────────────────────────────────┐
+ │              SatNetworkSimulator.__init__()                      │
+ │                                                                  │
+ │  ┌─────────────────────────┐  ┌────────────────────────────┐    │
+ │  │  SatelliteTopology      │  │  OVSNetworkManager         │    │
+ │  │  (拓扑计算引擎)         │  │  (网络操作管理器)          │    │
+ │  │                         │  │                            │    │
+ │  │  加载 .npy 文件:        │  │  管理:                     │    │
+ │  │  - 1762 颗卫星轨道参数  │  │  - namespace 创建/删除     │    │
+ │  │  - 308 个时间步位置数据 │  │  - OVS 网桥启动/停止      │    │
+ │  │  - 11×11 网格流量需求   │  │  - veth 链路增/删/改      │    │
+ │  │  - 网格-卫星覆盖映射    │  │  - tc netem 参数配置      │    │
+ │  └─────────────────────────┘  └────────────────────────────┘    │
+ └──────────────────────┬───────────────────────────────────────────┘
+                        │
+                        ▼
+ ┌──────────────────────────────────────────────────────────────────┐
+ │                       sim.run()                                  │
+ │                                                                  │
+ │  ┌──────────────────────────────────────────────────────────┐   │
+ │  │  时间步 0: initialize()                                  │   │
+ │  │                                                          │   │
+ │  │  1. get_topology(0) — 计算初始拓扑                       │   │
+ │  │       卫星位置 → 网格映射 → ISL 计算 → GSL 计算         │   │
+ │  │                                                          │   │
+ │  │  2. 创建卫星 namespace                                   │   │
+ │  │       SAT100 → namespace "SAT100"                        │   │
+ │  │            └→ ovsdb-server + ovs-vswitchd + br-SAT100    │   │
+ │  │                                                          │   │
+ │  │  3. 创建地面站 namespace                                 │   │
+ │  │       GS1 → namespace "GS1"                              │   │
+ │  │            └→ ovsdb-server + ovs-vswitchd + br-GS1       │   │
+ │  │                                                          │   │
+ │  │  4. 建立 ISL (卫星间链路)                                │   │
+ │  │       SAT100 <──veth pair──> SAT200                      │   │
+ │  │       配置: IPv6 地址, MAC, tc netem (延迟/带宽/丢包)    │   │
+ │  │       挂载到两端 OVS 网桥                                │   │
+ │  │                                                          │   │
+ │  │  5. 建立 GSL (地面站链路)                                │   │
+ │  │       GS1 <──veth pair──> SAT_nearest                    │   │
+ │  └──────────────────────────────────────────────────────────┘   │
+ │                         │                                        │
+ │                         ▼                                        │
+ │  ┌──────────────────────────────────────────────────────────┐   │
+ │  │  时间步 1 ~ N-1: 循环                                   │   │
+ │  │                                                          │   │
+ │  │  for ts in range(1, duration):                           │   │
+ │  │      sleep(update_interval)   # 等待, 模拟卫星运行间隔  │   │
+ │  │      update_topology(ts)      # 增量更新拓扑            │   │
+ │  └──────────────────────────────────────────────────────────┘   │
+ │                         │                                        │
+ │                         ▼                                        │
+ │  ┌──────────────────────────────────────────────────────────┐   │
+ │  │  cleanup()                                               │   │
+ │  │  停止所有 OVS 进程 → 删除所有 namespace (veth 自动清理) │   │
+ │  └──────────────────────────────────────────────────────────┘   │
+ └──────────────────────────────────────────────────────────────────┘
+#+END_SRC
+
+*** =update_topology()= 增量更新逻辑
+
+这是动态拓扑的核心, 每个时间步执行一次。
+
+为什么拓扑会变化? LEO 卫星以约 7 km/s 运动, 覆盖某一地区仅约 3 分钟,
+之后移出视野, 新卫星移入。因此每个时间步的 ISL 连接和延迟都不同。
+
+#+BEGIN_SRC
+  上一时间步拓扑 (current_isls)     当前时间步拓扑 (new_isls)
+  ┌─────────────────────────┐       ┌─────────────────────────┐
+  │ SAT100 <-> SAT200  5ms  │       │ SAT100 <-> SAT200  6ms  │  ← 延迟变了
+  │ SAT100 <-> SAT300  8ms  │       │ SAT100 <-> SAT400  7ms  │  ← SAT300 消失, SAT400 出现
+  │ SAT200 <-> SAT300  4ms  │       │ SAT200 <-> SAT500  3ms  │  ← SAT300 消失, SAT500 出现
+  └─────────────────────────┘       └─────────────────────────┘
+                │                               │
+                └───────── compute_diff() ──────┘
+                                │
+                ┌───────────────┼───────────────┐
+                ▼               ▼               ▼
+           remove (删除)    update (更新)    add (新增)
+           SAT100<->SAT300  SAT100<->SAT200  SAT100<->SAT400
+           SAT200<->SAT300  (延迟 5→6ms)    SAT200<->SAT500
+                │               │               │
+                ▼               ▼               ▼
+           删除 veth pair   tc qdisc change  创建 veth pair
+           从 OVS 移除端口  修改延迟参数     配置 IP/MAC/tc
+                                             加入 OVS 网桥
+#+END_SRC
+
+具体步骤:
+
+1. *计算新拓扑* : =get_topology(ts)= — 根据时间步 ts 的卫星位置, 重新计算所有 ISL 和 GSL
+2. *差异对比* : =compute_topology_diff(old, new)= — 对比新旧 ISL 列表
+   - =remove= : 旧拓扑有、新拓扑没有的链路 (卫星移出视野)
+   - =add= : 新拓扑有、旧拓扑没有的链路 (新卫星移入视野)
+   - =update= : 两步都有但延迟变化 > 0.01ms 的链路 (距离变了)
+3. *执行变更* :
+   - 删除: 从 OVS 移除端口 → 删除 veth pair
+   - 新增: 创建 veth pair → 配置 IP/MAC/tc → 挂载 OVS
+   - 更新: =tc qdisc change= 修改延迟参数
+4. *更新地面站* : 检查每个地面站最近的可见卫星是否变化, 如变则切换链路
+
+*** 数据来源说明
+
+| 数据                | 来源文件                            | 内容                     | 规模             |
+|---------------------+-------------------------------------+--------------------------+------------------|
+| 卫星轨道参数/位置   | =eval1_573_jinyao_24k_half.npy=    | 高度/倾角/308步位置      | 1762 颗卫星      |
+| 网格-卫星映射       | =new_grid_satellites.npy=           | 每时间步每网格的可见卫星 | 308步 × 121网格  |
+| 流量需求矩阵        | =traffic_matrix_max_24k_new.npy=   | 网格间 ISL 需求数        | 121 × 121        |
+
+=config.json= 中 =duration= 控制使用多少个时间步 (最大 308), =max_satellites= 控制模拟卫星数。
+
+** 系统要求
+
+- *操作系统* : Ubuntu 20.04+ (需要 network namespace 和 veth 支持)
+- *权限* : root (创建 namespace、OVS、tc 配置)
+- *CPU* : 4+ 核心 (推荐, 多 OVS 实例并行运行)
+- *内存* : 4+ GB (每个 OVS 实例约 30-50 MB)
+- *规模建议* : =max_satellites= 设为 20-50 用于小规模测试, 大规模需更多资源
+
+* 备注
+
+- 本文件基于 GitHub 仓库公开信息及 SIGCOMM'25 论文整理，供后续修改参考
+- 如需更深入的技术细节，建议阅读仓库中的 =sigcomm25-tinyleo.pdf= 论文
+- 各子目录下的 =test/= 文件夹中包含测试用例和示例配置，可作为使用参考

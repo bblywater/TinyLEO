@@ -1,0 +1,21 @@
+{
+    "name": "tinyleo-ovs",
+    "topo_dir": "../TinyLEO/network_orchestrator/test/data/topo_data/",
+    "satellite_file": "eval1_573_jinyao_24k_half.npy",
+    "traffic_matrix_file": "traffic_matrix_max_24k_new.npy",
+    "grid_satellites_file": "new_grid_satellites.npy",
+    "duration": 5,
+    "isl_bandwidth_gbps": 200,
+    "gsl_bandwidth_gbps": 96,
+    "isl_loss_percent": 0,
+    "gsl_loss_percent": 0,
+    "ovs_db_sock": "/usr/local/var/run/openvswitch/db.sock",
+    "ovs_vswitchd_sock": "/usr/local/var/run/openvswitch/ovs-vswitchd.sock",
+    "update_interval_sec": 20,
+    "max_satellites": 50,
+    "ground_stations": [
+        {"name": "GS1", "lat": 32, "lon": -12, "cell": [4, 6]},
+        {"name": "GS2", "lat": -5.11, "lon": -56.39, "cell": [7, 4]},
+        {"name": "GS3", "lat": 64, "lon": 94, "cell": [2, 9]}
+    ]
+}
